@@ -6,6 +6,7 @@ export default {
     orders: 'Orders',
     finance: 'Finance',
     demandForecast: 'Demand Forecast',
+    restocking: 'Restocking',
     companyName: 'Catalyst Components',
     subtitle: 'Inventory Management System'
   },
@@ -112,6 +113,11 @@ export default {
     onTimeDelivery: 'On-Time Delivery',
     itemsCount: '{count} items',
     quantity: 'Qty',
+    submittedOrders: 'Submitted Orders',
+    leadTime: 'Lead Time',
+    leadTimeDays: '{count} days',
+    submittedOn: 'Submitted',
+    noSubmittedOrders: 'No submitted restocking orders yet',
     table: {
       orderNumber: 'Order Number',
       orderId: 'Order ID',
@@ -188,6 +194,35 @@ export default {
     }
   },
 
+  // Restocking
+  restocking: {
+    title: 'Restocking',
+    description: 'Plan purchases from the demand forecast within a budget',
+    budget: 'Budget',
+    budgetAllocated: 'Allocated',
+    budgetRemaining: 'Remaining',
+    recommendedItems: 'Recommended Items',
+    noRecommendations: 'No items can be recommended with this budget',
+    allOrdered: 'All forecasted demand is already covered by submitted orders.',
+    stockNote: 'Quantity equals the 30-day forecasted demand minus quantities already ordered, and is not net of current stock.',
+    placeOrder: 'Place Order',
+    placing: 'Placing order...',
+    orderPlaced: 'Order placed',
+    orderFailed: 'Failed to place order',
+    viewOrders: 'View in Orders',
+    table: {
+      select: 'Select',
+      sku: 'SKU',
+      itemName: 'Item Name',
+      trend: 'Trend',
+      quantity: 'Quantity',
+      unitCost: 'Unit Cost',
+      lineTotal: 'Line Total',
+      leadTime: 'Lead Time (days)',
+      supplier: 'Supplier'
+    }
+  },
+
   // Filters
   filters: {
     timePeriod: 'Time Period',
@@ -206,7 +241,8 @@ export default {
     backordered: 'Backordered',
     inStock: 'In Stock',
     lowStock: 'Low Stock',
-    adequate: 'Adequate'
+    adequate: 'Adequate',
+    submitted: 'Submitted'
   },
 
   // Trends
@@ -302,6 +338,47 @@ export default {
     dueDate: 'Due Date',
     addTask: 'Add Task',
     noTasks: 'No tasks yet. Add your first task above!'
+  },
+
+  // Purchase Order Modal (Dashboard backlog)
+  purchaseOrder: {
+    createButton: 'Create PO',
+    viewButton: 'View PO',
+    createTitle: 'Create Purchase Order',
+    viewTitle: 'Purchase Order Details',
+    sku: 'SKU',
+    itemName: 'Item',
+    orderId: 'Order ID',
+    shortage: 'Shortage',
+    units: 'units',
+    supplierName: 'Supplier',
+    supplierNamePlaceholder: 'Enter supplier name',
+    quantity: 'Quantity',
+    unitCost: 'Unit Cost (USD)',
+    expectedDeliveryDate: 'Expected Delivery Date',
+    notes: 'Notes',
+    notesPlaceholder: 'Optional notes for the supplier or team',
+    totalCost: 'Total Cost',
+    submit: 'Create Purchase Order',
+    saving: 'Saving...',
+    poId: 'PO Number',
+    status: 'Status',
+    createdDate: 'Created',
+    statuses: {
+      created: 'Created',
+      pending: 'Pending',
+      ordered: 'Ordered',
+      received: 'Received',
+      cancelled: 'Cancelled'
+    },
+    errors: {
+      supplierRequired: 'Supplier name is required.',
+      quantityInvalid: 'Enter a whole number greater than 0.',
+      unitCostInvalid: 'Enter a unit cost greater than 0.',
+      deliveryDateRequired: 'Select a valid delivery date.',
+      saveFailed: 'Failed to create the purchase order. Please try again.',
+      loadFailed: 'Failed to load the purchase order.'
+    }
   },
 
   // Language

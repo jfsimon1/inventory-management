@@ -1,10 +1,25 @@
-from fastapi import FastAPI, HTTPException
+import math
+import threading
+from datetime import date, datetime, timedelta
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from typing import List, Optional
-from pydantic import BaseModel
-from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
+from typing import List, Literal, Optional
+from pydantic import BaseModel, Field, field_validator
+from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, restocking_orders, tasks
 
 app = FastAPI(title="Factory Inventory Management System")
+
+# Guards id/order number generation for restocking orders
+restocking_orders_lock = threading.Lock()
+# Same purpose for purchase orders (id generation + one-PO-per-backlog-item check)
+purchase_orders_lock = threading.Lock()
+# Same purpose for task id generation
+tasks_lock = threading.Lock()
+
+# The client merges these tasks with mock tasks whose ids are 1-4 (see useAuth.js)
+# and tells them apart by id. API task ids start above that range so a created
+# task is never mistaken for a mock task when deleting or toggling it.
+FIRST_TASK_ID = 1001
 
 # Quarter mapping for date filtering
 QUARTER_MAP = {
@@ -89,6 +104,9 @@ class DemandForecast(BaseModel):
     forecasted_demand: int
     trend: str
     period: str
+    unit_cost: Optional[float] = None
+    supplier_name: Optional[str] = None
+    lead_time_days: Optional[int] = None
 
 class BacklogItem(BaseModel):
     id: str
@@ -114,11 +132,79 @@ class PurchaseOrder(BaseModel):
 
 class CreatePurchaseOrderRequest(BaseModel):
     backlog_item_id: str
-    supplier_name: str
-    quantity: int
-    unit_cost: float
+    supplier_name: str = Field(min_length=1)
+    # Upper bounds keep quantity * unit_cost far from float overflow
+    quantity: int = Field(gt=0, le=1_000_000)
+    unit_cost: float = Field(gt=0, le=1_000_000, allow_inf_nan=False)
     expected_delivery_date: str
     notes: Optional[str] = None
+
+    @field_validator("supplier_name")
+    @classmethod
+    def supplier_name_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("supplier_name must not be blank")
+        return value
+
+    @field_validator("expected_delivery_date")
+    @classmethod
+    def delivery_date_is_iso_date(cls, value: str) -> str:
+        # Strict YYYY-MM-DD (what <input type="date"> sends), not full ISO datetimes
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            raise ValueError("expected_delivery_date must be a date in YYYY-MM-DD format")
+
+class Task(BaseModel):
+    id: int
+    title: str
+    priority: Literal["high", "medium", "low"]
+    # camelCase to match the client, which already uses it for mock tasks
+    dueDate: date
+    status: Literal["pending", "completed"]
+
+class CreateTaskRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    priority: Literal["high", "medium", "low"] = "medium"
+    dueDate: date
+
+    @field_validator("title")
+    @classmethod
+    def title_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("title must not be blank")
+        return value
+
+class CreateRestockingOrderItem(BaseModel):
+    sku: str
+    # Upper bound keeps quantity * unit_cost far from float overflow
+    quantity: int = Field(gt=0, le=1_000_000)
+
+class CreateRestockingOrderRequest(BaseModel):
+    budget: float = Field(gt=0)
+    items: List[CreateRestockingOrderItem] = Field(min_length=1)
+
+class RestockingOrderItem(BaseModel):
+    sku: str
+    item_name: str
+    quantity: int
+    unit_cost: float
+    line_total: float
+    lead_time_days: int
+    supplier_name: str
+
+class RestockingOrder(BaseModel):
+    id: str
+    order_number: str
+    items: List[RestockingOrderItem]
+    total_value: float
+    budget: float
+    lead_time_days: int
+    submitted_at: str
+    expected_delivery: str
+    status: str
 
 # API endpoints
 @app.get("/")
@@ -166,6 +252,80 @@ def get_demand_forecasts():
     """Get demand forecasts"""
     return demand_forecasts
 
+@app.post("/api/restocking-orders", response_model=RestockingOrder, status_code=201)
+def create_restocking_order(request: CreateRestockingOrderRequest):
+    """Submit a restocking order for items from the demand forecast"""
+    # An infinite budget would make the budget check below meaningless. Checked here
+    # rather than with Field(allow_inf_nan=False): FastAPI cannot serialize its own
+    # 422 error body when the rejected input is inf, and answers 500 instead.
+    if not math.isfinite(request.budget):
+        raise HTTPException(status_code=400, detail="Budget must be a finite number")
+
+    forecasts_by_sku = {f["item_sku"]: f for f in demand_forecasts}
+
+    # One line per SKU: the UI keys order lines by SKU, so duplicates would collide
+    skus = [requested.sku for requested in request.items]
+    duplicates = sorted({sku for sku in skus if skus.count(sku) > 1})
+    if duplicates:
+        raise HTTPException(status_code=400, detail=f"Duplicate SKU in order: {', '.join(duplicates)}")
+
+    order_items = []
+    for requested in request.items:
+        forecast = forecasts_by_sku.get(requested.sku)
+        if not forecast:
+            raise HTTPException(status_code=400, detail=f"Unknown SKU: {requested.sku}")
+        if (forecast.get("unit_cost") is None or forecast.get("lead_time_days") is None
+                or not forecast.get("supplier_name")):
+            raise HTTPException(status_code=400, detail=f"SKU {requested.sku} cannot be restocked: missing cost, supplier or lead time")
+
+        # Price, supplier and lead time always come from server data, never from
+        # the client, so a request cannot understate the cost of an order.
+        order_items.append({
+            "sku": requested.sku,
+            "item_name": forecast["item_name"],
+            "quantity": requested.quantity,
+            "unit_cost": forecast["unit_cost"],
+            "line_total": round(requested.quantity * forecast["unit_cost"], 2),
+            "lead_time_days": forecast["lead_time_days"],
+            "supplier_name": forecast["supplier_name"],
+        })
+
+    total_value = round(sum(item["line_total"] for item in order_items), 2)
+    if total_value > request.budget:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Order total {total_value:.2f} exceeds budget {request.budget:.2f}"
+        )
+
+    # Items may come from different suppliers and ship separately, so the order
+    # is only complete once the slowest item arrives: use the longest lead time.
+    lead_time_days = max(item["lead_time_days"] for item in order_items)
+    submitted_at = datetime.now().replace(microsecond=0)
+
+    # Sync endpoints run in a thread pool: without the lock, two concurrent
+    # requests could read the same length and get the same id and order number.
+    with restocking_orders_lock:
+        sequence = len(restocking_orders) + 1
+        order = {
+            "id": str(sequence),
+            "order_number": f"RST-{submitted_at.year}-{sequence:04d}",
+            "items": order_items,
+            "total_value": total_value,
+            "budget": request.budget,
+            "lead_time_days": lead_time_days,
+            "submitted_at": submitted_at.isoformat(),
+            "expected_delivery": (submitted_at + timedelta(days=lead_time_days)).isoformat(),
+            "status": "Submitted",
+        }
+        # Append in place: main.py and mock_data.py share this list by reference
+        restocking_orders.append(order)
+    return order
+
+@app.get("/api/restocking-orders", response_model=List[RestockingOrder])
+def get_restocking_orders():
+    """Get submitted restocking orders, newest first"""
+    return list(reversed(restocking_orders))
+
 @app.get("/api/backlog", response_model=List[BacklogItem])
 def get_backlog():
     """Get backlog items with purchase order status"""
@@ -178,6 +338,86 @@ def get_backlog():
         item_dict["has_purchase_order"] = has_po
         result.append(item_dict)
     return result
+
+@app.post("/api/purchase-orders", response_model=PurchaseOrder, status_code=201)
+def create_purchase_order(request: CreatePurchaseOrderRequest):
+    """Create a purchase order for a backlog item (one per item)"""
+    if not any(item["id"] == request.backlog_item_id for item in backlog_items):
+        raise HTTPException(status_code=404, detail=f"Backlog item {request.backlog_item_id} not found")
+
+    today = datetime.now().date()
+    if date.fromisoformat(request.expected_delivery_date) < today:
+        raise HTTPException(status_code=400, detail="Expected delivery date cannot be in the past")
+
+    # The existence check and the append share one lock: without it two concurrent
+    # requests could both pass the check and create two POs for the same item.
+    with purchase_orders_lock:
+        if any(po["backlog_item_id"] == request.backlog_item_id for po in purchase_orders):
+            raise HTTPException(status_code=409, detail=f"Backlog item {request.backlog_item_id} already has a purchase order")
+        sequence = len(purchase_orders) + 1
+        purchase_order = {
+            "id": f"PO-{today.year}-{sequence:04d}",
+            "backlog_item_id": request.backlog_item_id,
+            "supplier_name": request.supplier_name,
+            "quantity": request.quantity,
+            "unit_cost": request.unit_cost,
+            "expected_delivery_date": request.expected_delivery_date,
+            "status": "Created",
+            "created_date": today.isoformat(),
+            "notes": request.notes,
+        }
+        # Append in place: main.py and mock_data.py share this list by reference
+        purchase_orders.append(purchase_order)
+    return purchase_order
+
+@app.get("/api/purchase-orders/{backlog_item_id}", response_model=PurchaseOrder)
+def get_purchase_order_by_backlog_item(backlog_item_id: str):
+    """Get the purchase order of a backlog item"""
+    for purchase_order in purchase_orders:
+        if purchase_order["backlog_item_id"] == backlog_item_id:
+            return purchase_order
+    raise HTTPException(status_code=404, detail=f"Purchase order for backlog item {backlog_item_id} not found")
+
+@app.get("/api/tasks", response_model=List[Task])
+def get_tasks():
+    """Get tasks created through the API, newest first"""
+    return list(reversed(tasks))
+
+@app.post("/api/tasks", response_model=Task, status_code=201)
+def create_task(request: CreateTaskRequest):
+    """Create a task"""
+    with tasks_lock:
+        # Max rather than len(): len() would hand out an id still in use after an
+        # older task is deleted (a newest task's id can be reused, which is harmless)
+        task = {
+            "id": max((t["id"] for t in tasks), default=FIRST_TASK_ID - 1) + 1,
+            "title": request.title,
+            "priority": request.priority,
+            "dueDate": request.dueDate,
+            "status": "pending",
+        }
+        tasks.append(task)
+    return task
+
+@app.delete("/api/tasks/{task_id}", status_code=204)
+def delete_task(task_id: int):
+    """Delete a task"""
+    with tasks_lock:
+        for index, task in enumerate(tasks):
+            if task["id"] == task_id:
+                del tasks[index]
+                return Response(status_code=204)
+    raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+
+@app.patch("/api/tasks/{task_id}", response_model=Task)
+def toggle_task(task_id: int):
+    """Toggle a task between pending and completed"""
+    with tasks_lock:
+        for task in tasks:
+            if task["id"] == task_id:
+                task["status"] = "pending" if task["status"] == "completed" else "completed"
+                return dict(task)
+    raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
 
 @app.get("/api/dashboard/summary")
 def get_dashboard_summary(

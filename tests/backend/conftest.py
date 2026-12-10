@@ -12,6 +12,36 @@ server_path = Path(__file__).parent.parent.parent / "server"
 sys.path.insert(0, str(server_path))
 
 from main import app
+from mock_data import restocking_orders, purchase_orders, tasks
+
+
+@pytest.fixture(autouse=True)
+def reset_created_purchase_orders_and_tasks():
+    """Restore purchase orders and tasks to their initial state around every test.
+
+    Same reason as reset_restocking_orders below: the module state is shared by
+    the whole session. purchase_orders is seeded from JSON, so it is restored to
+    a snapshot rather than emptied. Both lists are restored in place because
+    main.py holds references to the same objects.
+    """
+    initial_purchase_orders = list(purchase_orders)
+    tasks.clear()
+    yield
+    purchase_orders[:] = initial_purchase_orders
+    tasks.clear()
+
+
+@pytest.fixture(autouse=True)
+def reset_restocking_orders():
+    """Empty the in-memory restocking orders around every test.
+
+    The app module is imported once per pytest session, so orders created by a
+    POST would otherwise leak into later tests. Cleared in place because
+    main.py holds a reference to the same list object.
+    """
+    restocking_orders.clear()
+    yield
+    restocking_orders.clear()
 
 
 @pytest.fixture

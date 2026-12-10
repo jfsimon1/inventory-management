@@ -35,5 +35,14 @@ recent_transactions = load_json_file('transactions.json')
 # Load purchase orders
 purchase_orders = load_json_file('purchase_orders.json')
 
+# Restocking orders submitted through the API. Starts empty and lives only in
+# memory (lost on restart). Callers must mutate it in place (append) rather than
+# rebind it, because main.py imports it by name.
+restocking_orders = []
+
+# Tasks created through the API. Same rules as restocking_orders: in memory only,
+# mutated in place.
+tasks = []
+
 # All data is now loaded from JSON files in the data/ directory
 # This allows for easier maintenance and updates of the sample data

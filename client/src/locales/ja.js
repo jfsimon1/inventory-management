@@ -6,6 +6,7 @@ export default {
     orders: '注文',
     finance: '財務',
     demandForecast: '需要予測',
+    restocking: '補充発注',
     companyName: '触媒コンポーネンツ',
     subtitle: '在庫管理システム'
   },
@@ -112,6 +113,11 @@ export default {
     onTimeDelivery: '定時配達',
     itemsCount: '{count}件',
     quantity: '数量',
+    submittedOrders: '発注済み注文',
+    leadTime: 'リードタイム',
+    leadTimeDays: '{count}日',
+    submittedOn: '発注日',
+    noSubmittedOrders: '発注済みの補充注文はまだありません',
     table: {
       orderNumber: '注文番号',
       orderId: '注文ID',
@@ -188,6 +194,35 @@ export default {
     }
   },
 
+  // Restocking
+  restocking: {
+    title: '補充発注',
+    description: '需要予測に基づき、予算内で購入計画を作成します',
+    budget: '予算',
+    budgetAllocated: '割当済み',
+    budgetRemaining: '残予算',
+    recommendedItems: '推奨品目',
+    noRecommendations: 'この予算で推奨できる品目はありません',
+    allOrdered: '予測需要はすべて発注済みの注文でカバーされています。',
+    stockNote: '数量は30日間の需要予測値から発注済みの数量を差し引いた値であり、現在の在庫数は差し引いていません。',
+    placeOrder: '発注する',
+    placing: '発注中...',
+    orderPlaced: '発注が完了しました',
+    orderFailed: '発注に失敗しました',
+    viewOrders: '注文画面で確認',
+    table: {
+      select: '選択',
+      sku: 'SKU',
+      itemName: '品名',
+      trend: 'トレンド',
+      quantity: '数量',
+      unitCost: '単価',
+      lineTotal: '小計',
+      leadTime: 'リードタイム(日)',
+      supplier: '仕入先'
+    }
+  },
+
   // Filters
   filters: {
     timePeriod: '期間',
@@ -206,7 +241,8 @@ export default {
     backordered: 'バックオーダー',
     inStock: '在庫あり',
     lowStock: '在庫僅少',
-    adequate: '適量'
+    adequate: '適量',
+    submitted: '発注済み'
   },
 
   // Trends
@@ -302,6 +338,47 @@ export default {
     dueDate: '期限',
     addTask: 'タスクを追加',
     noTasks: 'タスクがありません。上記からタスクを追加してください！'
+  },
+
+  // Purchase Order Modal (Dashboard backlog)
+  purchaseOrder: {
+    createButton: '発注書を作成',
+    viewButton: '発注書を表示',
+    createTitle: '発注書の作成',
+    viewTitle: '発注書の詳細',
+    sku: 'SKU',
+    itemName: '品目',
+    orderId: '注文ID',
+    shortage: '不足数',
+    units: '単位',
+    supplierName: '仕入先',
+    supplierNamePlaceholder: '仕入先名を入力',
+    quantity: '数量',
+    unitCost: '単価 (USD)',
+    expectedDeliveryDate: '納品予定日',
+    notes: '備考',
+    notesPlaceholder: '仕入先またはチーム向けのメモ (任意)',
+    totalCost: '合計金額',
+    submit: '発注書を作成',
+    saving: '保存中...',
+    poId: '発注番号',
+    status: 'ステータス',
+    createdDate: '作成日',
+    statuses: {
+      created: '作成済み',
+      pending: '保留中',
+      ordered: '発注済み',
+      received: '入荷済み',
+      cancelled: 'キャンセル'
+    },
+    errors: {
+      supplierRequired: '仕入先名は必須です。',
+      quantityInvalid: '1以上の整数を入力してください。',
+      unitCostInvalid: '0より大きい単価を入力してください。',
+      deliveryDateRequired: '有効な納品予定日を選択してください。',
+      saveFailed: '発注書の作成に失敗しました。もう一度お試しください。',
+      loadFailed: '発注書の読み込みに失敗しました。'
+    }
   },
 
   // Language
